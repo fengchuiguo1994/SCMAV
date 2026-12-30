@@ -92,7 +92,6 @@ Rscript analysis.R
 Rscript annotation2.R
 ```
 
-
 ## Processing of Multi-Sample Data
 Gene and interaction from RNA and PET assays are shared universally across samples, while ATAC peak regions exhibit variability with the sample composition. Accordingly, two strategies are available: 1) Employing tools such as ArchR that operate solely on fragment files. 2) Employing tools such as Signac that utilize both fragment and peak files as input. A  guide for Signac is provided here.
 #### 1. Merge the ATAC-seq BAM files across multiple samples.
@@ -118,7 +117,16 @@ done
 ```
 Subsequently, standard processing steps—including data merge, filtering, dimensionality reduction, and clustering—were applied to the single-cell data.
 
+## loop calling
+```
+cat SCG00??/PET/SCG00??.scPET.alldata.bedpe > Patski.scPET.alldata.bedpe
+python /data/SCMAV/script/bedpe2ipet.py Patski.scPET.alldata.bedpe Patski.scPET.alldata.bedpe.ipet 8000
 
+python /data/SCMAV/script/loopCallingGivenAnchor.py patski.scATAC.peak Patski.scPET.alldata.bedpe.ipet Patski.scPET.alldata.bedpe.ipet.loops > Patski.scPET.alldata.bedpe.ipet.loops.log
+awk '$7+0.0>3 && $10+0.0>0.001' Patski.scPET.alldata.bedpe.ipet.loops > Patski.scPET.alldata.bedpe.ipet.fdr.loops
+cut -f 1-7 Patski.scPET.alldata.bedpe.ipet.fdr.loops > Patski.scPET.alldata.bedpe.ipet.fdr.loops.bedpe
+
+```
 
 ## Allele specific analysis
 ```
@@ -129,6 +137,64 @@ python /data/SCMAV/script/findAlleleReadsbypileup.py /data/SCMAV/SNP/patski.merg
 python /data/SCMAV/script/filterAlleleBamSingle.py -i patski.gex.allele.bam -o patski.gex.allele > patski.gex.allele.flt.log
 python /data/SCMAV/script/filterAlleleBamPET.py -i patski.scPET.allele.byMD.bam -o patski.scPET.allele > patski.scPET.allele.flt.log
 python /data/SCMAV/script/filterAlleleBamPET.py -i patski.FRlt.allele.byMD.bam -o patski.FRlt.allele > patski.FRlt.allele.flt.log
+
+for i in SCG0088 SCG0089 SCG0090 SCG0091 SCG0092 SCG0093
+do
+    python /data/SCMAV/script/findAlleleReadsbyMD.py -a /data/SCMAV/SNP/patski.merge.hap.txt.gz -i ${i}/DNAalign/${i}.FRlt.bam -o ${i}.FRlt.allele.byMD.bam -q 20 > ${i}.FRlt.allele.byMD.bam.log
+    python /data/SCMAV/script/findAlleleReadsbyMD.py -a /data/SCMAV/SNP/patski.merge.hap.txt.gz -i ${i}/DNAalign/${i}.scPET.bam -o ${i}.scPET.allele.byMD.bam -q 20 > ${i}.scPET.allele.byMD.bam.log
+    python /data/SCMAV/script/findAlleleReadsbypileup.py /data/SCMAV/SNP/patski.merge.hap.txt.gz ${i}.gex.bam ${i}.gex.allele.bam > ${i}.gex.allele.bam.log
+    
+    ## python /data/SCMAV/script/filterAlleleBamSingle.py -i ${i}.gex.allele.bam -o ${i}.gex.allele > ${i}.gex.allele.flt.log
+    ## python /data/SCMAV/script/filterAlleleBamPET.py -i ${i}.scPET.allele.byMD.bam -o ${i}.scPET.allele > ${i}.scPET.allele.flt.log
+    ## python /data/SCMAV/script/filterAlleleBamPET.py -i ${i}.FRlt.allele.byMD.bam -o ${i}.FRlt.allele > ${i}.FRlt.allele.flt.log
+done
+
+#### model
+for i in SCG0088 SCG0089 SCG0090 SCG0091 SCG0092 SCG0093
+do
+    python /data/SCMAV/script/scPET2ncc.py ${i}.scPET.allele.byMD.bam > ${i}.scPET.allele.byMD.bam.forncc
+done
+for i in SCG0088 SCG0089 SCG0090 SCG0091 SCG0092 SCG0093; do awk -v sample=$i -v OFS="\t" '{$11=sample"_"$11; print $0}' ${i}.scPET.allele.byMD.bam.forncc; done > Patski.all.forncc
+mkdir -p forncc forvisualization
+python /data/SCMAV/script/splitbedpe.py Patski.final.withPETlsi.joint3.metadata.dis.stat.cg.txt Patski.all.forncc forncc/Patski # SingleCellMultiOmicProcess/Patski.final.withPETlsi.joint3.metadata.dis.stat.txt.gz
+
+for i in G1_0 G1_1 G1_2 G1_3 G1_4 G1_5 G1_6 G1_7 G1_8 G1_9 G1_10 G1_11 G1_12 G1_13 G1_14 G1_15 G1_16 G1_17 G1_18 G1_19 G2M_0 G2M_1 G2M_2 G2M_3 G2M_4 G2M_5 G2M_6 G2M_7 G2M_8 G2M_9 G2M_10 G2M_11 S_0 S_1 S_2 S_3 S_4 S_5 S_6 S_7 S_8 S_9 S_10
+do
+    awk -v OFS=" " '{print $1,$2,$3,$2,$3,$9,$4,$5,$6,$5,$6,$10,1.1,NR,0}' forncc/Patski.${i}.bedpe.forncc > forncc/Patski.${i}.ncc
+    ~/Tools/nuc_dynamics-release_1.3/nuc_dynamics -o forncc/Patski.${i}.ncc.n3d -logging -save_intermediate -save_intermediate_ncc -m 5 -f n3d -s 8.0 4.0 2.0 1.0 0.8 0.5 0.4 0.2 0.1 -cpu 10 forncc/Patski.${i}.ncc >forncc/Patski.${i}.ncc.n3d.runlog 2>forncc/Patski.${i}.ncc.n3d.runlog.err
+
+    awk -v OFS="\t" '{split($1, chr1, "-"); split($7, chr2, "-"); if($6 == "+" && $12 == "+"){print chr1[1]","$2","chr1[2],chr2[1]","$8","chr2[2]}else if($6 == "+" && $12 == "-"){print chr1[1]","$2","chr1[2],chr2[1]","$9","chr2[2]}else if($6 == "-" && $12 == "+"){print chr1[1]","$3","chr1[2],chr2[1]","$8","chr2[2]}else if($6 == "-" && $12 == "-"){print chr1[1]","$3","chr1[2],chr2[1]","$9","chr2[2]}}' forncc/Patski.$i.ncc | sed 's/,P/,0/g; s/,M/,1/g' | gzip > forncc/Patski.$i.con.gz # P:0 M:1
+
+    awk -F "\t" -v OFS="\t" -v chr="" '{if($1 ~ /^chr/){chr=$1}else{print chr,$1,$2,$3,$4}}' forncc/Patski.${i}.ncc_100.n3d | sed 's/-P/(pat)/; s/-M/(mat)/' > forncc/Patski.${i}.ncc_100.1.3dg
+    awk -F "\t" -v OFS="\t" -v chr="" '{if($1 ~ /^chr/){chr=$1}else{print chr,$1,$5,$6,$7}}' forncc/Patski.${i}.ncc_100.n3d | sed 's/-P/(pat)/; s/-M/(mat)/' > forncc/Patski.${i}.ncc_100.2.3dg
+    awk -F "\t" -v OFS="\t" -v chr="" '{if($1 ~ /^chr/){chr=$1}else{print chr,$1,$8,$9,$10}}' forncc/Patski.${i}.ncc_100.n3d | sed 's/-P/(pat)/; s/-M/(mat)/' > forncc/Patski.${i}.ncc_100.3.3dg
+    awk -F "\t" -v OFS="\t" -v chr="" '{if($1 ~ /^chr/){chr=$1}else{print chr,$1,$11,$12,$13}}' forncc/Patski.${i}.ncc_100.n3d | sed 's/-P/(pat)/; s/-M/(mat)/' > forncc/Patski.${i}.ncc_100.4.3dg
+    awk -F "\t" -v OFS="\t" -v chr="" '{if($1 ~ /^chr/){chr=$1}else{print chr,$1,$14,$15,$16}}' forncc/Patski.${i}.ncc_100.n3d | sed 's/-P/(pat)/; s/-M/(mat)/' > forncc/Patski.${i}.ncc_100.5.3dg
+
+    for rep in {1..5}; do
+        # remove repetitive regions from 3D structures
+        ~/Tools/dip-c-master/dip-c clean3 -c forncc/Patski.$i.con.gz forncc/Patski.${i}.ncc_100.${rep}.3dg > forncc/Patski.${i}.ncc_100.${rep}.clean.3dg 2>forncc/Patski.${i}.ncc_100.${rep}.clean.3dg.log # remove repetitive (contact-less) regions
+    done
+
+    align replicate structures and calculate RMSD (overall value in .log file)
+    ~/Tools/dip-c-master/dip-c align -o forncc/Patski.${i}.ncc_100.aligned. forncc/Patski.${i}.ncc_100.[1-5].clean.3dg 2> forncc/Patski.${i}.ncc_100.align.log > forncc/Patski.${i}.ncc_100.align.color
+
+    # calculate single-cell chromatin compartment values along the genome
+    ~/Tools/dip-c-master/dip-c color2 -b100000 -H -c ~/Tools/dip-c-master/color/mm10.cpg.100k.txt -s forncc/Patski.$i.con.gz > forncc/Patski.$i.cpg_b100k.color2
+
+    for rep in {1..5}; do
+        # 3D-structure-based
+        ~/Tools/dip-c-master/dip-c color -n ~/Tools/dip-c-master/color/mm10.chr.txt forncc/Patski.${i}.ncc_100.${rep}.clean.3dg >forncc/Patski.${i}.ncc_100.${rep}.clean.3dg.n.color 2>forvisualization/Patski.${i}.ncc_100.${rep}.clean.3dg.n.cif.log 
+        cat forncc/Patski.${i}.ncc_100.${rep}.clean.3dg.n.color | ~/Tools/dip-c-master/dip-c vis -c /dev/stdin forncc/Patski.${i}.ncc_100.${rep}.clean.3dg > forvisualization/Patski.${i}.ncc_100.${rep}.clean.3dg.n.cif 2>> forvisualization/Patski.${i}.ncc_100.${rep}.clean.3dg.n.cif.log # # chrom color / color by chromosome number and visualize as mmCIF
+
+        ~/Tools/dip-c-master/dip-c color -c ~/Tools/dip-c-master/color/mm10.cpg.100k.txt -s3 forncc/Patski.${i}.ncc_100.${rep}.clean.3dg >forncc/Patski.${i}.ncc_100.${rep}.clean.3dg.cpg_s3.color 2>forvisualization/Patski.${i}.ncc_100.${rep}.clean.3dg.cpg_s3.cif.log 
+        cat forncc/Patski.${i}.ncc_100.${rep}.clean.3dg.cpg_s3.color | ~/Tools/dip-c-master/dip-c vis -M -c /dev/stdin forncc/Patski.${i}.ncc_100.${rep}.clean.3dg > forvisualization/Patski.${i}.ncc_100.${rep}.clean.3dg.cpg_s3.cif 2>> forvisualization/Patski.${i}.ncc_100.${rep}.clean.3dg.cpg_s3.cif.log # cpg color / chromatin compartment values
+
+        ~/Tools/dip-c-master/dip-c color -C -s3 forncc/Patski.${i}.ncc_100.${rep}.clean.3dg >forncc/Patski.${i}.ncc_100.${rep}.clean.3dg.dis.color 2>forvisualization/Patski.${i}.ncc_100.${rep}.clean.3dg.dis.cif.log
+        # cat forncc/Patski.${i}.ncc_100.${rep}.clean.3dg.dis.color | ~/Tools/dip-c-master/dip-c vis -c /dev/stdin forncc/Patski.${i}.ncc_100.${rep}.clean.3dg > forvisualization/Patski.${i}.ncc_100.${rep}.clean.3dg.dis.cif 2>> forvisualization/Patski.${i}.ncc_100.${rep}.clean.3dg.dis.cif.log # calculate radial positioning
+        sleep 0.001
+    done
+
 ```
 
 
